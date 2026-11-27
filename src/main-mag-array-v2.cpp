@@ -351,11 +351,10 @@ static void setup_sensors() {
 
 // --- reading the three SPIs at the same time, without DMA (read_parallel, ParallelSpi.h) ---
 // The sensors in message order: ak000..ak033 on SPI3, ak034..ak076 on SPI1, ak077..ak110 on SPI2.
-static std::array<AK09940A*, 111> const sensors{&ak000, &ak001, &ak002, &ak003, &ak004, &ak005, &ak006, &ak007, &ak008, &ak009, &ak010, &ak011, &ak012, &ak013, &ak014, &ak015, &ak016, &ak017, &ak018, &ak019, &ak020, &ak021, &ak022,
-    &ak023, &ak024, &ak025, &ak026, &ak027, &ak028, &ak029, &ak030, &ak031, &ak032, &ak033, &ak034, &ak035, &ak036, &ak037, &ak038, &ak039, &ak040, &ak041, &ak042, &ak043, &ak044, &ak045, &ak046, &ak047, &ak048, &ak049, &ak050, &ak051,
-    &ak052, &ak053, &ak054, &ak055, &ak056, &ak057, &ak058, &ak059, &ak060, &ak061, &ak062, &ak063, &ak064, &ak065, &ak066, &ak067, &ak068, &ak069, &ak070, &ak071, &ak072, &ak073, &ak074, &ak075, &ak076, &ak077, &ak078, &ak079, &ak080,
-    &ak081, &ak082, &ak083, &ak084, &ak085, &ak086, &ak087, &ak088, &ak089, &ak090, &ak091, &ak092, &ak093, &ak094, &ak095, &ak096, &ak097, &ak098, &ak099, &ak100, &ak101, &ak102, &ak103, &ak104, &ak105, &ak106, &ak107, &ak108, &ak109,
-    &ak110};
+static std::array<AK09940A*, 111> const sensors{&ak000, &ak001, &ak002, &ak003, &ak004, &ak005, &ak006, &ak007, &ak008, &ak009, &ak010, &ak011, &ak012, &ak013, &ak014, &ak015, &ak016, &ak017, &ak018, &ak019, &ak020, &ak021, &ak022, &ak023,
+    &ak024, &ak025, &ak026, &ak027, &ak028, &ak029, &ak030, &ak031, &ak032, &ak033, &ak034, &ak035, &ak036, &ak037, &ak038, &ak039, &ak040, &ak041, &ak042, &ak043, &ak044, &ak045, &ak046, &ak047, &ak048, &ak049, &ak050, &ak051, &ak052,
+    &ak053, &ak054, &ak055, &ak056, &ak057, &ak058, &ak059, &ak060, &ak061, &ak062, &ak063, &ak064, &ak065, &ak066, &ak067, &ak068, &ak069, &ak070, &ak071, &ak072, &ak073, &ak074, &ak075, &ak076, &ak077, &ak078, &ak079, &ak080, &ak081,
+    &ak082, &ak083, &ak084, &ak085, &ak086, &ak087, &ak088, &ak089, &ak090, &ak091, &ak092, &ak093, &ak094, &ak095, &ak096, &ak097, &ak098, &ak099, &ak100, &ak101, &ak102, &ak103, &ak104, &ak105, &ak106, &ak107, &ak108, &ak109, &ak110};
 
 // the three buses with their ranges of sensors (ParallelSpi.h)
 static std::array<ParallelSpiBus<AK09940A>, 3> buses{{
@@ -396,7 +395,7 @@ static void loop_frames() {
 		MagMessage message{};
 		message.timestamp = trigger_time;              // measured on the last trigger, host time
 		message.scale = AK09940A::get_scale_factor();  // LSB per T
-		read_parallel(buses, sensors, message.data);  // all three SPIs at the same time, each sensor waits for its DRDY
+		read_parallel(buses, sensors, message.data);   // all three SPIs at the same time, each sensor waits for its DRDY
 
 		trigger();  // the next measurement runs while this one is sent
 
