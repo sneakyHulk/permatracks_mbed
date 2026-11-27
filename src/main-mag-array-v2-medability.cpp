@@ -6,12 +6,14 @@
 #include <Arduino.h>
 #include <LSM6DSV16X.h>
 #include <MagneticFluxDensityDataRawAK09940A.h>
+#include <ParallelSpi.h>
 #include <SPI.h>
 #include <Wire.h>
 #include <WireMessages.h>
 #include <common_parser.h>
 #include <ntp.h>
 
+#include <algorithm>
 #include <array>
 #include <boost/crc.hpp>
 #include <cstddef>
@@ -211,21 +213,23 @@ static void setup_imu() {
 	send_info<Crc>("LSM6DSV16X running, sensor fusion 120 Hz");
 }
 
-// time of the last trigger pulse (host time): the AK09940A measure from there on, it is the measurement time of the next MagMessage
+// time of the last trigger pulse (host time): the AK09940A measure from there on (falling edge)
 static std::uint64_t trigger_time = 0;
-static std::uint32_t trigger_us = 0;                  // micros() of the last trigger pulse
-static constexpr std::uint32_t conversion_us = 3100;  // AK09940A: a measurement is ready > 3.1 ms after the trigger
+static std::uint32_t trigger_us = 0;  // micros() of the last trigger pulse
+// Trigger period: the next trigger comes when the measurement of the last one is done. Datasheet, Low noise drive 2 (MT = 011):
+// time for measurement TSM max 3.1 ms, trigger low time tTRIGL min 3.1 ms. 50 us more for the micros() resolution and the pulse.
+static constexpr std::uint32_t trigger_period_us = 3150;
 
-// one trigger pulse on PI_7 (> 3 us): every AK09940A starts one measurement
+// one trigger pulse on PI_7 (datasheet tTRIGH: high >= 3 us, 4 us here): every AK09940A starts one measurement on the falling edge
 static void trigger() {
 	digitalWrite(trigger_pin, HIGH);
-	delayMicroseconds(10);
+	delayMicroseconds(4);
 	digitalWrite(trigger_pin, LOW);
 	trigger_time = ntp_clock.now();
 	trigger_us = micros();
 }
 
-// SPIs, every AK09940A (the first trigger comes with the first loop_frames())
+// SPIs, every AK09940A, then the first trigger: measuring from the end of this on
 static void setup_sensors() {
 	pinMode(trigger_pin, OUTPUT);
 	digitalWrite(trigger_pin, LOW);
@@ -347,12 +351,68 @@ static void setup_sensors() {
 	ak108.begin();
 	ak109.begin();
 	ak110.begin();
+
+	trigger();
 }
 
-// Binary output for common::Parser on the host: trigger, every sensor fusion value of the IMU FIFO, then one MagMessage per trigger.
+// --- reading the SPIs at the same time, without DMA (read_parallel, ParallelSpi.h) ---
+// The sensors in message order: ak034..ak076 on SPI1.
+static std::array<AK09940A*, 43> const sensors{&ak034, &ak035, &ak036, &ak037, &ak038, &ak039, &ak040, &ak041, &ak042, &ak043, &ak044, &ak045, &ak046, &ak047, &ak048, &ak049, &ak050, &ak051, &ak052, &ak053, &ak054, &ak055, &ak056, &ak057,
+    &ak058, &ak059, &ak060, &ak061, &ak062, &ak063, &ak064, &ak065, &ak066, &ak067, &ak068, &ak069, &ak070, &ak071, &ak072, &ak073, &ak074, &ak075, &ak076};
+
+// the one bus with their ranges of sensors (ParallelSpi.h): all sensors on SPI1, so nothing in parallel, but the bytes without the SPIClass overhead
+static std::array<ParallelSpiBus<AK09940A>, 1> buses{{
+    {.spi = SPI1, .begin = 0, .end = 43},
+}};
+
+// Binary output for common::Parser on the host: one MagMessage per trigger, then every sensor fusion value of the IMU FIFO.
 // header timestamp: host time in ns (ntp_clock) when measured.
+//
+// Reading overlaps measuring: when a measurement is done (trigger_period_us after its trigger) the next trigger comes right away and
+// the done one is read while the next is measured. Datasheet 9.4.3.3: during a measurement the data registers keep the previous
+// data, so it can be read then. It must be read before the next measurement ends (3.1 ms, reading 43 sensors on SPI1 takes ~2 ms),
+// otherwise the next one is skipped (DOR, datasheet 9.4.3.4), nothing breaks. Sending, the IMU and drain_host fit in the same period;
+// if they take longer, the next trigger only comes later.
+//
+// Once per second an info frame says if that holds: the MagMessages of that second, when reading was done after the trigger (mean,
+// max: must stay below the 3.1 ms of the next measurement) and how many values were error values (DOR/INV/no DRDY: data lost).
+struct ReadStatistics {
+	std::uint32_t start_us = 0;  // micros() at the start of this second
+	std::uint32_t frames = 0;
+	std::uint32_t read_done_us_sum = 0;
+	std::uint32_t read_done_us_max = 0;
+	std::uint32_t errors = 0;
+};
+static ReadStatistics statistics;
+
 static void loop_frames() {
-	trigger();  // the measurement runs while the IMU is read
+	while (micros() - trigger_us < trigger_period_us) {
+	}  // the measurement of the last trigger is done
+
+	{  // [M][measurement time][scale][43 x MagneticFluxDensityDataRawAK09940A][crc16][M], B[T] = datapoint / scale
+		MagMessage message{};
+		message.timestamp = trigger_time;              // measured on the last trigger, host time
+		message.scale = AK09940A::get_scale_factor();  // LSB per T
+
+		trigger();  // the next measurement runs while this one is read and sent, the IMU is read and the host is drained
+
+		read_parallel(buses, sensors, message.data);  // the measurement before this trigger, each sensor checks its DRDY
+		std::uint32_t const read_done_us = micros() - trigger_us;
+
+		auto const frame = common::encode<Crc>(message);
+		Serial.write(frame.data(), frame.size());
+
+		++statistics.frames;
+		statistics.read_done_us_sum += read_done_us;
+		statistics.read_done_us_max = std::max(statistics.read_done_us_max, read_done_us);
+		statistics.errors += std::ranges::count_if(message.data, [](MagneticFluxDensityDataRawAK09940A const& value) { return std::ranges::all_of(value.bytes, [](std::uint8_t const byte) { return byte == 255; }); });
+
+		if (micros() - statistics.start_us >= 1'000'000) {
+			send_info<Crc>(statistics.frames, " MagMessages/s, read done after the trigger: mean ", statistics.read_done_us_sum / statistics.frames, " us, max ", statistics.read_done_us_max, " us, error values ",
+			    statistics.errors, " of ", statistics.frames * sensors.size());
+			statistics = {.start_us = micros()};
+		}
+	}
 
 	// [Q] / [V] / [B][time read from the FIFO][data][crc16][Q] / [V] / [B]: every sensor fusion value in the LSM6DSV16X FIFO
 	for (auto n = imu.start_measurement_fifo(); n > 0; --n) {  // FIFO fill level: 0 = nothing to do this loop
@@ -377,21 +437,6 @@ static void loop_frames() {
 			auto const frame = common::encode<Crc>(message);
 			Serial.write(frame.data(), frame.size());
 		}
-	}
-
-	{  // [M][measurement time][scale][43 x MagneticFluxDensityDataRawAK09940A][crc16][M], B[T] = datapoint / scale
-		MagMessage message{};
-		message.timestamp = trigger_time;                                                                               // measured on the last trigger, host time
-		message.scale = AK09940A::get_scale_factor();                                                                   // LSB per T
-		if (auto const since = micros() - trigger_us; since < conversion_us) delayMicroseconds(conversion_us - since);  // wait for the measurement
-		message.data = {ak034.get_measurement(), ak035.get_measurement(), ak036.get_measurement(), ak037.get_measurement(), ak038.get_measurement(), ak039.get_measurement(), ak040.get_measurement(), ak041.get_measurement(),
-		    ak042.get_measurement(), ak043.get_measurement(), ak044.get_measurement(), ak045.get_measurement(), ak046.get_measurement(), ak047.get_measurement(), ak048.get_measurement(), ak049.get_measurement(), ak050.get_measurement(),
-		    ak051.get_measurement(), ak052.get_measurement(), ak053.get_measurement(), ak054.get_measurement(), ak055.get_measurement(), ak056.get_measurement(), ak057.get_measurement(), ak058.get_measurement(), ak059.get_measurement(),
-		    ak060.get_measurement(), ak061.get_measurement(), ak062.get_measurement(), ak063.get_measurement(), ak064.get_measurement(), ak065.get_measurement(), ak066.get_measurement(), ak067.get_measurement(), ak068.get_measurement(),
-		    ak069.get_measurement(), ak070.get_measurement(), ak071.get_measurement(), ak072.get_measurement(), ak073.get_measurement(), ak074.get_measurement(), ak075.get_measurement(), ak076.get_measurement()};  // each waits for its DRDY
-
-		auto const frame = common::encode<Crc>(message);
-		Serial.write(frame.data(), frame.size());
 	}
 }
 

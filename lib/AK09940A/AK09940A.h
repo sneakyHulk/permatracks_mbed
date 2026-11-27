@@ -26,6 +26,11 @@ class AK09940A final {
 	bool const continuous;
 	std::uint32_t tries = 0;  // bursts of the current measurement without DRDY
 
+	// CS for the bursts straight over the GPIO registers (digitalWrite looks the port and the bit up on every call), set in begin()
+	// from the same pin digitalWrite would switch. BSRR: the low 16 bits set a pin high, the high 16 bits set it low.
+	GPIO_TypeDef* cs_port = nullptr;
+	std::uint32_t cs_mask = 0;
+
 	// registers
 	constexpr static std::uint8_t CNTL4 = 0x33;   // SRST bit (D0)
 	constexpr static std::uint8_t I2CDIS = 0x36;  // lock out I²C
@@ -49,6 +54,10 @@ class AK09940A final {
 	void begin() {
 		pinMode(cs_pin, OUTPUT);
 		digitalWrite(cs_pin, HIGH);
+
+		PinName const pin = digitalPinToPinName(cs_pin);
+		cs_port = get_GPIO_Port(STM_PORT(pin));
+		cs_mask = STM_GPIO_PIN(pin);
 
 		if (!power_down()) return;
 
@@ -126,7 +135,7 @@ class AK09940A final {
 
 	// start of a burst: CS low, the bytes to send
 	[[nodiscard]] std::array<std::uint8_t, 13> begin_burst() const {
-		digitalWrite(cs_pin, LOW);
+		cs_port->BSRR = cs_mask << 16;  // CS low
 		return {ST1 | 0x80};
 	}
 
@@ -134,7 +143,7 @@ class AK09940A final {
 	// DRDY -> the measurement (error_value on INV/DOR in ST2), not measured yet -> std::nullopt: the caller tries again,
 	// until drdy_poll_count bursts without DRDY -> error_value, so a dead/slow sensor can never hang the whole array
 	[[nodiscard]] std::optional<MagneticFluxDensityDataRawAK09940A> end_burst(std::array<std::uint8_t, 13> const& burst) {
-		digitalWrite(cs_pin, HIGH);
+		cs_port->BSRR = cs_mask;  // CS high
 		if (burst[1] & 0b0000'0001) {  // ST1: DRDY
 			tries = 0;
 			return decode(burst);
