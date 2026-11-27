@@ -28,18 +28,18 @@ std::uint8_t self_test(const stmdev_ctx_t* dev_ctx) {
 	 */
 	/* Set Output Data Rate */
 	common::println_loc("Set Output Data Rate");
-	lsm6dsv16x_xl_data_rate_set(dev_ctx, LSM6DSV16X_ODR_AT_60Hz);
+	lsm6dsv16x_set_xl_data_rate(dev_ctx, LSM6DSV16X_ODR_AT_60Hz);
 	dev_ctx->mdelay(100);
 	/* Set full scale */
 	common::println_loc("Set full scale");
-	lsm6dsv16x_xl_full_scale_set(dev_ctx, LSM6DSV16X_4g);
+	lsm6dsv16x_set_xl_full_scale(dev_ctx, LSM6DSV16X_4g);
 	/* Wait stable output */
 	dev_ctx->mdelay(100);
 
 	/* Check if new value available */
 	do {
 		common::println_loc("Check if new value available");
-		lsm6dsv16x_flag_data_ready_get(dev_ctx, &drdy);
+		lsm6dsv16x_get_flag_data_ready(dev_ctx, &drdy);
 		dev_ctx->mdelay(100);
 	} while (!drdy.drdy_xl);
 
@@ -47,7 +47,7 @@ std::uint8_t self_test(const stmdev_ctx_t* dev_ctx) {
 
 	/* Read dummy data and discard it */
 	common::println_loc("Read dummy data and discard it");
-	lsm6dsv16x_acceleration_raw_get(dev_ctx, data_raw);
+	lsm6dsv16x_get_acceleration_raw(dev_ctx, data_raw);
 	dev_ctx->mdelay(100);
 	/* Read 5 sample and get the average vale for each axis */
 	memset(val_st_off, 0x00, 3 * sizeof(float));
@@ -56,13 +56,13 @@ std::uint8_t self_test(const stmdev_ctx_t* dev_ctx) {
 		/* Check if new value available */
 		do {
 			common::println_loc("Check if new value available");
-			lsm6dsv16x_flag_data_ready_get(dev_ctx, &drdy);
+			lsm6dsv16x_get_flag_data_ready(dev_ctx, &drdy);
 			dev_ctx->mdelay(100);
 		} while (!drdy.drdy_xl);
 
 		/* Read data and accumulate the mg value */
 		common::println_loc("Read data and accumulate the mg value");
-		lsm6dsv16x_acceleration_raw_get(dev_ctx, data_raw);
+		lsm6dsv16x_get_acceleration_raw(dev_ctx, data_raw);
 		dev_ctx->mdelay(100);
 
 		for (j = 0; j < 3; j++) {
@@ -77,21 +77,21 @@ std::uint8_t self_test(const stmdev_ctx_t* dev_ctx) {
 
 	/* Enable Self Test positive (or negative) */
 	common::println_loc("Enable Self Test positive (or negative)");
-	lsm6dsv16x_xl_self_test_set(dev_ctx, LSM6DSV16X_XL_ST_NEGATIVE);
-	// lsm6dsv16x_xl_self_test_set(dev_ctx, LSM6DSV16X_XL_ST_POSITIVE);
+	lsm6dsv16x_set_xl_self_test(dev_ctx, LSM6DSV16X_XL_ST_NEGATIVE);
+	// lsm6dsv16x_set_xl_self_test(dev_ctx, LSM6DSV16X_XL_ST_POSITIVE);
 	/* Wait stable output */
 	dev_ctx->mdelay(100);
 
 	/* Check if new value available */
 	do {
 		common::println_loc("Check if new value available");
-		lsm6dsv16x_flag_data_ready_get(dev_ctx, &drdy);
+		lsm6dsv16x_get_flag_data_ready(dev_ctx, &drdy);
 		dev_ctx->mdelay(100);
 	} while (!drdy.drdy_xl);
 
 	/* Read dummy data and discard it */
 	common::println_loc("Read dummy data and discard it");
-	lsm6dsv16x_acceleration_raw_get(dev_ctx, data_raw);
+	lsm6dsv16x_get_acceleration_raw(dev_ctx, data_raw);
 	dev_ctx->mdelay(100);
 	/* Read 5 sample and get the average vale for each axis */
 	memset(val_st_on, 0x00, 3 * sizeof(float));
@@ -100,13 +100,13 @@ std::uint8_t self_test(const stmdev_ctx_t* dev_ctx) {
 		/* Check if new value available */
 		do {
 			common::println_loc("Check if new value available");
-			lsm6dsv16x_flag_data_ready_get(dev_ctx, &drdy);
+			lsm6dsv16x_get_flag_data_ready(dev_ctx, &drdy);
 			dev_ctx->mdelay(100);
 		} while (!drdy.drdy_xl);
 
 		/* Read data and accumulate the mg value */
 		common::println_loc("Read data and accumulate the mg value");
-		lsm6dsv16x_acceleration_raw_get(dev_ctx, data_raw);
+		lsm6dsv16x_get_acceleration_raw(dev_ctx, data_raw);
 		dev_ctx->mdelay(100);
 
 		for (j = 0; j < 3; j++) {
@@ -136,11 +136,11 @@ std::uint8_t self_test(const stmdev_ctx_t* dev_ctx) {
 
 	/* Disable Self Test */
 	common::println_loc("Disable Self Test");
-	lsm6dsv16x_xl_self_test_set(dev_ctx, LSM6DSV16X_XL_ST_DISABLE);
+	lsm6dsv16x_set_xl_self_test(dev_ctx, LSM6DSV16X_XL_ST_DISABLE);
 	dev_ctx->mdelay(100);
 	/* Disable sensor. */
 	common::println_loc("Disable sensor");
-	lsm6dsv16x_xl_data_rate_set(dev_ctx, LSM6DSV16X_ODR_OFF);
+	lsm6dsv16x_set_xl_data_rate(dev_ctx, LSM6DSV16X_ODR_OFF);
 	dev_ctx->mdelay(100);
 
 	if (st_result == ST_PASS) common::println_loc("Accelerometer OK!");
@@ -150,24 +150,24 @@ std::uint8_t self_test(const stmdev_ctx_t* dev_ctx) {
 	 */
 	/* Set Output Data Rate */
 	common::println_loc("Set Output Data Rate");
-	lsm6dsv16x_gy_data_rate_set(dev_ctx, LSM6DSV16X_ODR_AT_240Hz);
+	lsm6dsv16x_set_gy_data_rate(dev_ctx, LSM6DSV16X_ODR_AT_240Hz);
 	dev_ctx->mdelay(100);
 	/* Set full scale */
 	common::println_loc("Set full scale");
-	lsm6dsv16x_gy_full_scale_set(dev_ctx, LSM6DSV16X_2000dps);
+	lsm6dsv16x_set_gy_full_scale(dev_ctx, LSM6DSV16X_2000dps);
 	/* Wait stable output */
 	dev_ctx->mdelay(100);
 
 	/* Check if new value available */
 	do {
 		common::println_loc("Check if new value available");
-		lsm6dsv16x_flag_data_ready_get(dev_ctx, &drdy);
+		lsm6dsv16x_get_flag_data_ready(dev_ctx, &drdy);
 		dev_ctx->mdelay(100);
 	} while (!drdy.drdy_gy);
 
 	/* Read dummy data and discard it */
 	common::println_loc("Read dummy data and discard it");
-	lsm6dsv16x_angular_rate_raw_get(dev_ctx, data_raw);
+	lsm6dsv16x_get_angular_rate_raw(dev_ctx, data_raw);
 	dev_ctx->mdelay(100);
 	/* Read 5 sample and get the average vale for each axis */
 	memset(val_st_off, 0x00, 3 * sizeof(float));
@@ -176,13 +176,13 @@ std::uint8_t self_test(const stmdev_ctx_t* dev_ctx) {
 		/* Check if new value available */
 		do {
 			common::println_loc("Check if new value available");
-			lsm6dsv16x_flag_data_ready_get(dev_ctx, &drdy);
+			lsm6dsv16x_get_flag_data_ready(dev_ctx, &drdy);
 			dev_ctx->mdelay(100);
 		} while (!drdy.drdy_gy);
 
 		/* Read data and accumulate the mg value */
 		common::println_loc("Read data and accumulate the mg value");
-		lsm6dsv16x_angular_rate_raw_get(dev_ctx, data_raw);
+		lsm6dsv16x_get_angular_rate_raw(dev_ctx, data_raw);
 		dev_ctx->mdelay(100);
 
 		for (j = 0; j < 3; j++) {
@@ -197,8 +197,8 @@ std::uint8_t self_test(const stmdev_ctx_t* dev_ctx) {
 
 	/* Enable Self Test positive (or negative) */
 	common::println_loc("Enable Self Test positive (or negative)");
-	lsm6dsv16x_gy_self_test_set(dev_ctx, LSM6DSV16X_GY_ST_POSITIVE);
-	// lsm6dsv16x_gy_self_test_set(dev_ctx, LIS2DH12_GY_ST_NEGATIVE);
+	lsm6dsv16x_set_gy_self_test(dev_ctx, LSM6DSV16X_GY_ST_POSITIVE);
+	// lsm6dsv16x_set_gy_self_test(dev_ctx, LIS2DH12_GY_ST_NEGATIVE);
 	/* Wait stable output */
 	dev_ctx->mdelay(100);
 	/* Read 5 sample and get the average vale for each axis */
@@ -208,13 +208,13 @@ std::uint8_t self_test(const stmdev_ctx_t* dev_ctx) {
 		/* Check if new value available */
 		do {
 			common::println_loc("Check if new value available");
-			lsm6dsv16x_flag_data_ready_get(dev_ctx, &drdy);
+			lsm6dsv16x_get_flag_data_ready(dev_ctx, &drdy);
 			dev_ctx->mdelay(100);
 		} while (!drdy.drdy_gy);
 
 		/* Read data and accumulate the mg value */
 		common::println_loc("Read data and accumulate the mg value");
-		lsm6dsv16x_angular_rate_raw_get(dev_ctx, data_raw);
+		lsm6dsv16x_get_angular_rate_raw(dev_ctx, data_raw);
 		dev_ctx->mdelay(100);
 
 		for (j = 0; j < 3; j++) {
@@ -242,11 +242,11 @@ std::uint8_t self_test(const stmdev_ctx_t* dev_ctx) {
 
 	/* Disable Self Test */
 	common::println_loc("Disable Self Test");
-	lsm6dsv16x_gy_self_test_set(dev_ctx, LSM6DSV16X_GY_ST_DISABLE);
+	lsm6dsv16x_set_gy_self_test(dev_ctx, LSM6DSV16X_GY_ST_DISABLE);
 	dev_ctx->mdelay(100);
 	/* Disable sensor. */
 	common::println_loc("Disable sensor");
-	lsm6dsv16x_gy_data_rate_set(dev_ctx, LSM6DSV16X_ODR_OFF);
+	lsm6dsv16x_set_gy_data_rate(dev_ctx, LSM6DSV16X_ODR_OFF);
 	dev_ctx->mdelay(100);
 
 	if (st_result == ST_PASS) common::println_loc("Gyro OK!");
@@ -283,16 +283,16 @@ void LSM6DSV16X::init() const {
 
 	// Check device ID
 	common::print_loc("Check device ID...");
-	for (std::uint8_t id; lsm6dsv16x_device_id_get(this, &id) && id != LSM6DSV16X_ID;) {
+	for (std::uint8_t id; lsm6dsv16x_get_device_id(this, &id) && id != LSM6DSV16X_ID;) {
 		common::print("Error! ID: ", id, "/", " Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 
 	common::print_loc("Enable Auto Increment...");
-	for (std::uint8_t val; lsm6dsv16x_auto_increment_get(this, &val) || val != PROPERTY_ENABLE;) {
+	for (std::uint8_t val; lsm6dsv16x_get_auto_increment(this, &val) || val != PROPERTY_ENABLE;) {
 		common::print(val, "/", PROPERTY_ENABLE, "...");
-		for (; lsm6dsv16x_auto_increment_set(this, PROPERTY_ENABLE);) {
+		for (; lsm6dsv16x_set_auto_increment(this, PROPERTY_ENABLE);) {
 			common::print("...Error! Retry");
 			delay(100);
 		}
@@ -309,9 +309,9 @@ void LSM6DSV16X::init() const {
 	common::println("Done!");
 
 	common::print_loc("Enable Block Data Update...");
-	for (std::uint8_t val; lsm6dsv16x_block_data_update_get(this, &val) || val != PROPERTY_ENABLE;) {
+	for (std::uint8_t val; lsm6dsv16x_get_block_data_update(this, &val) || val != PROPERTY_ENABLE;) {
 		common::print(val, "/", PROPERTY_ENABLE, "...");
-		for (; lsm6dsv16x_block_data_update_set(this, PROPERTY_ENABLE);) {
+		for (; lsm6dsv16x_set_block_data_update(this, PROPERTY_ENABLE);) {
 			common::print("...Error! Retry");
 			delay(100);
 		}
@@ -321,7 +321,7 @@ void LSM6DSV16X::init() const {
 
 	// Disable Sensor Hub
 	// common::print_loc("Disable Sensor hub I2C master...");
-	// for (; lsm6dsv16x_sh_master_set(this, PROPERTY_DISABLE);) {
+	// for (; lsm6dsv16x_set_sh_master(this, PROPERTY_DISABLE);) {
 	// 	common::print("Error! Retry...");
 	// 	delay(100);
 	// }
@@ -346,13 +346,13 @@ void LSM6DSV16X::begin(lsm6dsv16x_xl_full_scale_t const accel_scale_value, lsm6d
 
 	// Set full scale
 	common::print_loc("Set Accelerometer full scale...");
-	for (; lsm6dsv16x_xl_full_scale_set(this, accel_scale);) {
+	for (; lsm6dsv16x_set_xl_full_scale(this, accel_scale);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 	common::print_loc("Set Gyro full scale...");
-	for (; lsm6dsv16x_gy_full_scale_set(this, gyro_scale);) {
+	for (; lsm6dsv16x_set_gy_full_scale(this, gyro_scale);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
@@ -361,7 +361,7 @@ void LSM6DSV16X::begin(lsm6dsv16x_xl_full_scale_t const accel_scale_value, lsm6d
 	// Set Output Data Rate.
 	// Selected data rate have to be equal or greater with respect with MLC data rate.
 	common::print_loc("Set Accelerometer Output Data Rate...");
-	for (; lsm6dsv16x_xl_data_rate_set(this, LSM6DSV16X_ODR_AT_7Hz5);) {
+	for (; lsm6dsv16x_set_xl_data_rate(this, LSM6DSV16X_ODR_AT_7Hz5);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
@@ -370,7 +370,7 @@ void LSM6DSV16X::begin(lsm6dsv16x_xl_full_scale_t const accel_scale_value, lsm6d
 	delay(100);
 
 	common::print_loc("Set Gyro Output Data Rate...");
-	for (; lsm6dsv16x_gy_data_rate_set(this, LSM6DSV16X_ODR_AT_15Hz);) {
+	for (; lsm6dsv16x_set_gy_data_rate(this, LSM6DSV16X_ODR_AT_15Hz);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
@@ -383,31 +383,31 @@ void LSM6DSV16X::begin(lsm6dsv16x_xl_full_scale_t const accel_scale_value, lsm6d
 	filt_settling_mask.drdy = PROPERTY_ENABLE;
 	filt_settling_mask.irq_xl = PROPERTY_ENABLE;
 	filt_settling_mask.irq_g = PROPERTY_ENABLE;
-	for (; lsm6dsv16x_filt_settling_mask_set(this, filt_settling_mask);) {
+	for (; lsm6dsv16x_set_filt_settling_mask(this, filt_settling_mask);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 	common::print_loc("Enable Gyro LP1...");
-	for (; lsm6dsv16x_filt_gy_lp1_set(this, PROPERTY_ENABLE);) {
+	for (; lsm6dsv16x_set_filt_gy_lp1(this, PROPERTY_ENABLE);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 	common::print_loc("Set Gyro LP1 bandwidth...");
-	for (; lsm6dsv16x_filt_gy_lp1_bandwidth_set(this, LSM6DSV16X_GY_ULTRA_LIGHT);) {
+	for (; lsm6dsv16x_set_filt_gy_lp1_bandwidth(this, LSM6DSV16X_GY_ULTRA_LIGHT);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 	common::print_loc("Enable Accelerometer LP2...");
-	for (; lsm6dsv16x_filt_xl_lp2_set(this, PROPERTY_ENABLE);) {
+	for (; lsm6dsv16x_set_filt_xl_lp2(this, PROPERTY_ENABLE);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 	common::print_loc("Set Accelerometer LP2 bandwidth...");
-	for (; lsm6dsv16x_filt_xl_lp2_bandwidth_set(this, LSM6DSV16X_XL_STRONG);) {
+	for (; lsm6dsv16x_set_filt_xl_lp2_bandwidth(this, LSM6DSV16X_XL_STRONG);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
@@ -420,70 +420,70 @@ void LSM6DSV16X::begin_fifo(lsm6dsv16x_xl_full_scale_t const accel_scale_value, 
 	init();
 
 	common::print_loc("Set Accelerometer full scale...");
-	for (; lsm6dsv16x_xl_full_scale_set(this, accel_scale_value);) {
+	for (; lsm6dsv16x_set_xl_full_scale(this, accel_scale_value);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 
 	common::print_loc("Set Gyro full scale...");
-	for (; lsm6dsv16x_gy_full_scale_set(this, gyro_scale_value);) {
+	for (; lsm6dsv16x_set_gy_full_scale(this, gyro_scale_value);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 
 	common::print_loc("Set FIFO watermark...");
-	for (; lsm6dsv16x_fifo_watermark_set(this, 64);) {
+	for (; lsm6dsv16x_set_fifo_watermark(this, 64);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 
 	common::print_loc("Set FIFO batch Accelerometer ODR to 60Hz...");
-	for (; lsm6dsv16x_fifo_xl_batch_set(this, LSM6DSV16X_XL_BATCHED_AT_60Hz);) {
+	for (; lsm6dsv16x_set_fifo_xl_batch(this, LSM6DSV16X_XL_BATCHED_AT_60Hz);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 
 	common::print_loc("Set FIFO batch Gyro ODR to 12.5Hz...");
-	for (; lsm6dsv16x_fifo_gy_batch_set(this, LSM6DSV16X_GY_BATCHED_AT_15Hz);) {
+	for (; lsm6dsv16x_set_fifo_gy_batch(this, LSM6DSV16X_GY_BATCHED_AT_15Hz);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 
 	common::print_loc("Set FIFO mode to Stream mode (aka Continuous Mode)...");
-	for (; lsm6dsv16x_fifo_mode_set(this, LSM6DSV16X_STREAM_MODE);) {
+	for (; lsm6dsv16x_set_fifo_mode(this, LSM6DSV16X_STREAM_MODE);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 
 	common::print_loc("Set Accelerometer Output Data Rate...");
-	for (; lsm6dsv16x_xl_data_rate_set(this, LSM6DSV16X_ODR_AT_60Hz);) {
+	for (; lsm6dsv16x_set_xl_data_rate(this, LSM6DSV16X_ODR_AT_60Hz);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 
 	common::print_loc("Set Gyro Output Data Rate...");
-	for (; lsm6dsv16x_gy_data_rate_set(this, LSM6DSV16X_ODR_AT_15Hz);) {
+	for (; lsm6dsv16x_set_gy_data_rate(this, LSM6DSV16X_ODR_AT_15Hz);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 
 	common::print_loc("Set Timestamp Rate...");
-	for (; lsm6dsv16x_fifo_timestamp_batch_set(this, LSM6DSV16X_TMSTMP_DEC_8);) {
+	for (; lsm6dsv16x_set_fifo_timestamp_batch(this, LSM6DSV16X_TMSTMP_DEC_8);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 
 	common::print_loc("Enable Timestamp...");
-	for (; lsm6dsv16x_timestamp_set(this, PROPERTY_ENABLE);) {
+	for (; lsm6dsv16x_set_timestamp(this, PROPERTY_ENABLE);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
@@ -497,61 +497,61 @@ void LSM6DSV16X::begin_sensor_fusion(lsm6dsv16x_xl_full_scale_t const accel_scal
 
 	// Set full scale
 	common::print_loc("Set Accelerometer full scale...");
-	for (; lsm6dsv16x_xl_full_scale_set(this, accel_scale);) {
+	for (; lsm6dsv16x_set_xl_full_scale(this, accel_scale);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 	common::print_loc("Set Gyro full scale...");
-	for (; lsm6dsv16x_gy_full_scale_set(this, gyro_scale);) {
+	for (; lsm6dsv16x_set_gy_full_scale(this, gyro_scale);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 
 	common::print_loc("Set FIFO watermark...");
-	for (; lsm6dsv16x_fifo_watermark_set(this, 128);) {
+	for (; lsm6dsv16x_set_fifo_watermark(this, 128);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 	common::print_loc("Set FIFO batch of sflp data...");
 	lsm6dsv16x_fifo_sflp_raw_t fifo_sflp{.game_rotation = 1, .gravity = 1, .gbias = 1};
-	for (; lsm6dsv16x_fifo_sflp_batch_set(this, fifo_sflp);) {
+	for (; lsm6dsv16x_set_fifo_sflp_batch(this, fifo_sflp);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 
 	common::print_loc("Set FIFO mode to Stream mode (aka Continuous Mode)...");
-	for (; lsm6dsv16x_fifo_mode_set(this, LSM6DSV16X_STREAM_MODE);) {
+	for (; lsm6dsv16x_set_fifo_mode(this, LSM6DSV16X_STREAM_MODE);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 
 	common::print_loc("Set Accelerometer Output Data Rate...");
-	for (; lsm6dsv16x_xl_data_rate_set(this, LSM6DSV16X_ODR_AT_120Hz);) {
+	for (; lsm6dsv16x_set_xl_data_rate(this, LSM6DSV16X_ODR_AT_120Hz);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 
 	common::print_loc("Set Gyro Output Data Rate...");
-	for (; lsm6dsv16x_gy_data_rate_set(this, LSM6DSV16X_ODR_AT_120Hz);) {
+	for (; lsm6dsv16x_set_gy_data_rate(this, LSM6DSV16X_ODR_AT_120Hz);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 
 	common::print_loc("Set sflp Output Data Rate...");
-	for (; lsm6dsv16x_sflp_data_rate_set(this, LSM6DSV16X_SFLP_120Hz);) {
+	for (; lsm6dsv16x_set_sflp_data_rate(this, LSM6DSV16X_SFLP_120Hz);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 	common::print_loc("Enable Game Rotation...");
-	for (; lsm6dsv16x_sflp_game_rotation_set(this, PROPERTY_ENABLE);) {
+	for (; lsm6dsv16x_set_sflp_game_rotation(this, PROPERTY_ENABLE);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
@@ -559,7 +559,7 @@ void LSM6DSV16X::begin_sensor_fusion(lsm6dsv16x_xl_full_scale_t const accel_scal
 
 	common::print_loc("Initialize Gyro Offset...");
 	lsm6dsv16x_sflp_gbias_t gbias{.gbias_x = 0.0f, .gbias_y = 0.0f, .gbias_z = 0.0f};
-	for (; lsm6dsv16x_sflp_game_gbias_set(this, &gbias);) {
+	for (; lsm6dsv16x_set_sflp_game_gbias(this, &gbias);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
@@ -573,68 +573,68 @@ void LSM6DSV16X::begin_both(lsm6dsv16x_xl_full_scale_t const accel_scale_value, 
 
 	// Set full scale
 	common::print_loc("Set Accelerometer full scale...");
-	for (; lsm6dsv16x_xl_full_scale_set(this, accel_scale);) {
+	for (; lsm6dsv16x_set_xl_full_scale(this, accel_scale);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 	common::print_loc("Set Gyro full scale...");
-	for (; lsm6dsv16x_gy_full_scale_set(this, gyro_scale);) {
+	for (; lsm6dsv16x_set_gy_full_scale(this, gyro_scale);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 
 	common::print_loc("Set FIFO watermark...");
-	for (; lsm6dsv16x_fifo_watermark_set(this, 128);) {
+	for (; lsm6dsv16x_set_fifo_watermark(this, 128);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 	common::print_loc("Set FIFO batch of sflp data...");
 	lsm6dsv16x_fifo_sflp_raw_t fifo_sflp{.game_rotation = 1, .gravity = 1, .gbias = 1};
-	for (; lsm6dsv16x_fifo_sflp_batch_set(this, fifo_sflp);) {
+	for (; lsm6dsv16x_set_fifo_sflp_batch(this, fifo_sflp);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 
 	common::print_loc("Set FIFO batch Gyro ODR to 12.5Hz...");
-	for (; lsm6dsv16x_fifo_gy_batch_set(this, LSM6DSV16X_GY_BATCHED_AT_120Hz);) {
+	for (; lsm6dsv16x_set_fifo_gy_batch(this, LSM6DSV16X_GY_BATCHED_AT_120Hz);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 
 	common::print_loc("Set FIFO mode to Stream mode (aka Continuous Mode)...");
-	for (; lsm6dsv16x_fifo_mode_set(this, LSM6DSV16X_STREAM_MODE);) {
+	for (; lsm6dsv16x_set_fifo_mode(this, LSM6DSV16X_STREAM_MODE);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 
 	common::print_loc("Set Accelerometer Output Data Rate...");
-	for (; lsm6dsv16x_xl_data_rate_set(this, LSM6DSV16X_ODR_AT_120Hz);) {
+	for (; lsm6dsv16x_set_xl_data_rate(this, LSM6DSV16X_ODR_AT_120Hz);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 
 	common::print_loc("Set Gyro Output Data Rate...");
-	for (; lsm6dsv16x_gy_data_rate_set(this, LSM6DSV16X_ODR_AT_120Hz);) {
+	for (; lsm6dsv16x_set_gy_data_rate(this, LSM6DSV16X_ODR_AT_120Hz);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 
 	common::print_loc("Set sflp Output Data Rate...");
-	for (; lsm6dsv16x_sflp_data_rate_set(this, LSM6DSV16X_SFLP_120Hz);) {
+	for (; lsm6dsv16x_set_sflp_data_rate(this, LSM6DSV16X_SFLP_120Hz);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	common::println("Done!");
 	common::print_loc("Enable Game Rotation...");
-	for (; lsm6dsv16x_sflp_game_rotation_set(this, PROPERTY_ENABLE);) {
+	for (; lsm6dsv16x_set_sflp_game_rotation(this, PROPERTY_ENABLE);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
@@ -642,7 +642,7 @@ void LSM6DSV16X::begin_both(lsm6dsv16x_xl_full_scale_t const accel_scale_value, 
 
 	common::print_loc("Initialize Gyro Offset...");
 	lsm6dsv16x_sflp_gbias_t gbias{.gbias_x = 0.0f, .gbias_y = 0.0f, .gbias_z = 0.0f};
-	for (; lsm6dsv16x_sflp_game_gbias_set(this, &gbias);) {
+	for (; lsm6dsv16x_set_sflp_game_gbias(this, &gbias);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
@@ -652,7 +652,7 @@ void LSM6DSV16X::begin_minimal() const {
 	init();
 
 	common::print_loc("Enable Accel High-Performance Mode...");
-	for (lsm6dsv16x_xl_mode_t val; lsm6dsv16x_xl_mode_get(this, &val) || val != LSM6DSV16X_XL_HIGH_PERFORMANCE_MD;) {
+	for (lsm6dsv16x_xl_mode_t val; lsm6dsv16x_get_xl_mode(this, &val) || val != LSM6DSV16X_XL_HIGH_PERFORMANCE_MD;) {
 		switch (val) {
 			case LSM6DSV16X_XL_HIGH_PERFORMANCE_MD: common::print("LSM6DSV16X_XL_HIGH_PERFORMANCE_MD"); break;
 			case LSM6DSV16X_XL_HIGH_ACCURACY_ODR_MD: common::print("LSM6DSV16X_XL_HIGH_ACCURACY_ODR_MD"); break;
@@ -663,7 +663,7 @@ void LSM6DSV16X::begin_minimal() const {
 			case LSM6DSV16X_XL_NORMAL_MD: common::print("LSM6DSV16X_XL_NORMAL_MD"); break;
 		}
 		common::print("/", "LSM6DSV16X_XL_HIGH_PERFORMANCE_MD", "...");
-		for (; lsm6dsv16x_xl_mode_set(this, LSM6DSV16X_XL_HIGH_PERFORMANCE_MD);) {
+		for (; lsm6dsv16x_set_xl_mode(this, LSM6DSV16X_XL_HIGH_PERFORMANCE_MD);) {
 			common::print("...Error! Retry");
 			delay(100);
 		}
@@ -672,7 +672,7 @@ void LSM6DSV16X::begin_minimal() const {
 	common::println("Done!");
 
 	common::print_loc("Select Accel ODR to 60Hz...");
-	for (lsm6dsv16x_data_rate_t odr_xl; lsm6dsv16x_xl_data_rate_get(this, &odr_xl) || odr_xl != LSM6DSV16X_ODR_AT_60Hz;) {
+	for (lsm6dsv16x_data_rate_t odr_xl; lsm6dsv16x_get_xl_data_rate(this, &odr_xl) || odr_xl != LSM6DSV16X_ODR_AT_60Hz;) {
 		switch (odr_xl) {
 			case LSM6DSV16X_ODR_OFF: common::print("LSM6DSV16X_ODR_OFF"); break;
 			case LSM6DSV16X_ODR_AT_1Hz875: common::print("LSM6DSV16X_ODR_AT_1Hz875"); break;
@@ -709,7 +709,7 @@ void LSM6DSV16X::begin_minimal() const {
 			case LSM6DSV16X_ODR_HA02_AT_6400Hz: common::print("LSM6DSV16X_ODR_HA02_AT_6400Hz"); break;
 		}
 		common::print("/", "LSM6DSV16X_ODR_AT_60Hz", "...");
-		for (; lsm6dsv16x_xl_data_rate_set(this, LSM6DSV16X_ODR_AT_60Hz);) {
+		for (; lsm6dsv16x_set_xl_data_rate(this, LSM6DSV16X_ODR_AT_60Hz);) {
 			common::print("...Error! Retry");
 			delay(100);
 		}
@@ -741,14 +741,14 @@ std::int32_t LSM6DSV16X::platform_read(void* handle, std::uint8_t const reg, std
 }
 void LSM6DSV16X::platform_delay(std::uint32_t const ms) { delay(ms); }
 bool LSM6DSV16X::start_measurement() {
-	for (; lsm6dsv16x_flag_data_ready_get(this, &drdy);) {
+	for (; lsm6dsv16x_get_flag_data_ready(this, &drdy);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
 	return drdy.drdy_xl || drdy.drdy_gy;
 }
 std::uint16_t LSM6DSV16X::start_measurement_fifo() {
-	for (; lsm6dsv16x_fifo_status_get(this, &fifo_status);) {
+	for (; lsm6dsv16x_get_fifo_status(this, &fifo_status);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}
@@ -759,7 +759,7 @@ std::optional<AccelerationDataRaw> LSM6DSV16X::get_measurement_accelerometer() c
 	if (drdy.drdy_xl) {
 		AccelerationDataRaw accel_data_raw{};
 
-		for (; lsm6dsv16x_acceleration_raw_get(this, accel_data_raw.arr.data());) {
+		for (; lsm6dsv16x_get_acceleration_raw(this, accel_data_raw.arr.data());) {
 			common::print("Error! Retry...");
 			delay(100);
 		}
@@ -774,7 +774,7 @@ std::optional<GyroDataRaw> LSM6DSV16X::get_measurement_gyro() const {
 	if (drdy.drdy_gy) {
 		GyroDataRaw gyro_data_raw{};
 
-		for (; lsm6dsv16x_angular_rate_raw_get(this, gyro_data_raw.arr.data());) {
+		for (; lsm6dsv16x_get_angular_rate_raw(this, gyro_data_raw.arr.data());) {
 			common::print("Error! Retry...");
 			delay(100);
 		}
@@ -787,7 +787,7 @@ std::optional<GyroDataRaw> LSM6DSV16X::get_measurement_gyro() const {
 
 lsm6dsv16x_fifo_out_raw_t LSM6DSV16X::read_fifo_entry() const {
 	lsm6dsv16x_fifo_out_raw_t f_data;
-	for (; lsm6dsv16x_fifo_out_raw_get(this, &f_data);) {
+	for (; lsm6dsv16x_get_fifo_out_raw(this, &f_data);) {
 		common::print("Error! Retry...");
 		delay(100);
 	}

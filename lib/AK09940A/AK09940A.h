@@ -4,6 +4,7 @@
 #include <SPI.h>
 #include <common_output.h>
 
+#include <array>
 #include <cstdint>
 
 class AK09940A final {
@@ -125,65 +126,52 @@ class AK09940A final {
 			return MagneticFluxDensityDataRawAK09940A{.bytes = {255, 255, 255, 255, 255, 255, 255}};
 		};
 
-		// External trigger measurement: the TRG pulse is issued in the main loop; here we wait
-		// for Data Ready by polling the DRDY bit in the ST register (0x0F, bit0). Reading ST does
-		// NOT clear DRDY, so it is safe to poll. Each poll must be its own CS-framed transaction
-		// (spiRead): re-sending the address inside a single CS-low burst does not re-read ST, which
-		// is why the earlier in-burst polling never worked. Bounded by a timeout so a dead/slow
-		// sensor can never hang the whole array.
+		// External trigger measurement: the TRG pulse is issued in the main loop; here we wait for Data Ready.
+		// One CS-framed burst per try: ST1 (0x10, bit0 = DRDY), the data, TMPS and ST2 in a single spi->transfer of the whole
+		// buffer (byte by byte costs the HAL overhead 13 times). DRDY not set yet: try again 20 us later. In the array all sensors
+		// are triggered together, so after the first one is ready the others are too and need exactly one burst each (no extra
+		// ST poll per sensor). Bounded by a timeout so a dead/slow sensor can never hang the whole array.
 
 		for (std::uint32_t i = 0; i < drdy_poll_count; ++i) {
-			if (spiRead(ST) & 0b0000'0001) {  // ST (0x0F): bit0 = DRDY
-				digitalWrite(cs_pin, LOW);
+			// [address][ST1][HXL HXM HXH][HYL HYM HYH][HZL HZM HZH][TMPS][ST2]
+			std::array<std::uint8_t, 13> buffer{static_cast<std::uint8_t>(ST1 | 0x80)};
 
-				spi->transfer(ST1 | 0x80);
+			digitalWrite(cs_pin, LOW);
+			spi->transfer(buffer.data(), buffer.size());
+			digitalWrite(cs_pin, HIGH);
 
-				// re-check DRDY at read time; error state if not ready
-				if (std::uint8_t const st1 = spi->transfer(0x00); !(st1 & 0b0000'0001)) {  // ST1 (0x10): bit0 = DRDY
-					digitalWrite(cs_pin, HIGH);
-					return MagneticFluxDensityDataRawAK09940A{.bytes = {255, 255, 255, 255, 255, 255, 255}};
-				}
-
-				std::uint8_t const hxl = spi->transfer(0x00);
-				std::uint8_t const hxm = spi->transfer(0x00);
-				std::uint8_t const hxh = spi->transfer(0x00);
-				std::uint8_t const hyl = spi->transfer(0x00);
-				std::uint8_t const hym = spi->transfer(0x00);
-				std::uint8_t const hyh = spi->transfer(0x00);
-				std::uint8_t const hzl = spi->transfer(0x00);
-				std::uint8_t const hzm = spi->transfer(0x00);
-				std::uint8_t const hzh = spi->transfer(0x00);
-				std::uint8_t const tmps = spi->transfer(0x00);
-				std::uint8_t const st2 = spi->transfer(0x00);  // ST2 (0x1B): bit0 = DOR, bit1 = INV
-
-				digitalWrite(cs_pin, HIGH);
-
-				// error state on invalid or skipped data (no retry)
-				if (st2 & 0b0000'0010) {  // INV: data invalid
-					// common::println_loc('\'', "AK09940A ", n, '\'', " data is invalid!");
-					return MagneticFluxDensityDataRawAK09940A{.bytes = {255, 255, 255, 255, 255, 255, 255}};
-				}
-
-				if (st2 & 0b0000'0001) {  // DOR: data skipped / overrun
-					// common::println_loc('\'', "AK09940A ", n, '\'', " data has been skipped!");
-					return MagneticFluxDensityDataRawAK09940A{.bytes = {255, 255, 255, 255, 255, 255, 255}};
-				}
-
-				double const temp = 30.0 - static_cast<std::int8_t>(tmps) / 1.7;
-				static_cast<void>(temp);
-				// common::println('\'', "AK09940A ", n, '\'', " ", temp, "°C");
-
-				std::uint32_t const x_raw = (static_cast<std::uint32_t>(hxh & 0x03) << 16) | (static_cast<std::uint32_t>(hxm) << 8) | static_cast<std::uint32_t>(hxl);
-				std::uint32_t const y_raw = (static_cast<std::uint32_t>(hyh & 0x03) << 16) | (static_cast<std::uint32_t>(hym) << 8) | static_cast<std::uint32_t>(hyl);
-				std::uint32_t const z_raw = (static_cast<std::uint32_t>(hzh & 0x03) << 16) | (static_cast<std::uint32_t>(hzm) << 8) | static_cast<std::uint32_t>(hzl);
-
-				std::int32_t const hx = static_cast<std::int32_t>(x_raw & 0x20000 ? x_raw - 0x40000 : x_raw);
-				std::int32_t const hy = static_cast<std::int32_t>(y_raw & 0x20000 ? y_raw - 0x40000 : y_raw);
-				std::int32_t const hz = static_cast<std::int32_t>(z_raw & 0x20000 ? z_raw - 0x40000 : z_raw);
-
-				return MagneticFluxDensityDataRawAK09940A{.x = -hx, .y = -hy, .z = hz};
+			if (!(buffer[1] & 0b0000'0001)) {  // ST1: DRDY, not measured yet
+				delayMicroseconds(20);
+				continue;
 			}
-			delayMicroseconds(20);
+
+			auto const [st1, hxl, hxm, hxh, hyl, hym, hyh, hzl, hzm, hzh, tmps, st2] = std::array{buffer[1], buffer[2], buffer[3], buffer[4], buffer[5], buffer[6], buffer[7], buffer[8], buffer[9], buffer[10], buffer[11], buffer[12]};
+			static_cast<void>(st1);
+
+			// error state on invalid or skipped data (no retry)
+			if (st2 & 0b0000'0010) {  // INV: data invalid
+				// common::println_loc('\'', "AK09940A ", n, '\'', " data is invalid!");
+				return MagneticFluxDensityDataRawAK09940A{.bytes = {255, 255, 255, 255, 255, 255, 255}};
+			}
+
+			if (st2 & 0b0000'0001) {  // DOR: data skipped / overrun
+				// common::println_loc('\'', "AK09940A ", n, '\'', " data has been skipped!");
+				return MagneticFluxDensityDataRawAK09940A{.bytes = {255, 255, 255, 255, 255, 255, 255}};
+			}
+
+			double const temp = 30.0 - static_cast<std::int8_t>(tmps) / 1.7;
+			static_cast<void>(temp);
+			// common::println('\'', "AK09940A ", n, '\'', " ", temp, "°C");
+
+			std::uint32_t const x_raw = (static_cast<std::uint32_t>(hxh & 0x03) << 16) | (static_cast<std::uint32_t>(hxm) << 8) | static_cast<std::uint32_t>(hxl);
+			std::uint32_t const y_raw = (static_cast<std::uint32_t>(hyh & 0x03) << 16) | (static_cast<std::uint32_t>(hym) << 8) | static_cast<std::uint32_t>(hyl);
+			std::uint32_t const z_raw = (static_cast<std::uint32_t>(hzh & 0x03) << 16) | (static_cast<std::uint32_t>(hzm) << 8) | static_cast<std::uint32_t>(hzl);
+
+			std::int32_t const hx = static_cast<std::int32_t>(x_raw & 0x20000 ? x_raw - 0x40000 : x_raw);
+			std::int32_t const hy = static_cast<std::int32_t>(y_raw & 0x20000 ? y_raw - 0x40000 : y_raw);
+			std::int32_t const hz = static_cast<std::int32_t>(z_raw & 0x20000 ? z_raw - 0x40000 : z_raw);
+
+			return MagneticFluxDensityDataRawAK09940A{.x = -hx, .y = -hy, .z = hz};
 		}
 
 		return MagneticFluxDensityDataRawAK09940A{.bytes = {255, 255, 255, 255, 255, 255, 255}};
