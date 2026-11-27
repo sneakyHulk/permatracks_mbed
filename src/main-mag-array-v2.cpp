@@ -1,6 +1,6 @@
 // Measuring firmware of mag-array-v2 (STM32F407, 111 x AK09940A, LSM6DSV16X), built like mag-array-v3 (main-mag-array-v3.cpp):
-// WireMessages encoded with common::encode, info frames, one clock. The clock is ntp_clock (ntp.h, NTP with the host):
-// the F407 has no USB SOF clock like the H750 of v3, every time stamp comes from ntp_clock.now().
+// WireMessages encoded with common::encode, info frames, one clock. The clock is sof_clock (usb_sof_f4.h): host time from the
+// USB start of frames like v3 (usb_sof.h), with the timers of the F407, synced by the host. Every time stamp comes from sof_clock.now().
 #include <AK09940A.h>
 #include <Arduino.h>
 #include <LSM6DSV16X.h>
@@ -10,7 +10,7 @@
 #include <Wire.h>
 #include <WireMessages.h>
 #include <common_parser.h>
-#include <ntp.h>
+#include <usb_sof_f4.h>
 
 #include <algorithm>
 #include <array>
@@ -25,10 +25,10 @@ using Crc = boost::crc_16_type;
 using MagMessage = MagneticFluxDensityRawWireMessage<111, MagneticFluxDensityDataRawAK09940A>;
 
 // bytes from the host: the NTP time sync responses and pings (everything else is dropped)
-static common::Parser<Header, Crc, TimeSyncResponseWireMessage, PingRequestWireMessage> host_parser;
+static common::Parser<Header, Crc, SofSyncWireMessage, PingRequestWireMessage> host_parser;
 
-// the only clock: host time in ns (device time + offset from the NTP sync), see ntp.h
-static NtpClock ntp_clock;
+// the only clock: host time in ns from the USB SOF (USB frame number + TIM2 capture of the last SOF), see usb_sof_f4.h
+static UsbSofClockF4 sof_clock;
 
 // info frame [I][header][text: n][n][crc][I], the text is formatted by Arduino's Print::print, at most 255 characters.
 // InfoPrint is a Print: every formatted character arrives in write(), goes on to Serial and into the checksum and length
@@ -45,7 +45,7 @@ static void send_info(auto const&... args) {
 			return 1;
 		}
 	} info;
-	Header const header{ntp_clock.now()};  // send time, host time (device time before the sync)
+	Header const header{sof_clock.now()};  // send time, host time (0 before the clock runs)
 
 	Serial.write('I');
 	for (auto const byte : std::as_bytes(std::span{&header, 1})) info.write(static_cast<std::uint8_t>(byte));
@@ -195,13 +195,30 @@ static void setup_usb(char const* const hello) {
 	send_info<Crc>("=== BUILD " __DATE__ " " __TIME__ " ===");  // confirms a fresh flash is running
 }
 
-// clock: NTP sync with the host (TimeSyncRequestWireMessage, the host answers with TimeSyncResponseWireMessage; GUI: BaseVisitor),
-// asks until 8 measurements arrived
+// clock: begin, then sync with the host (asks for it until the host sends its SOF sync, host side: data_collection UsbSofSync.h), as v3
 static void setup_clock() {
-	for (auto synced = ntp_clock.sync(host_parser, 1'000'000); !synced; synced = ntp_clock.sync(host_parser, 1'000'000)) {
-		send_info<Crc>("NtpClock: ", synced.error().what(), ", retry");
+	// until it runs: without it every time stamp is 0 (a sync does not start it)
+	for (auto begun = sof_clock.begin(); !begun; begun = sof_clock.begin()) {
+		send_info<Crc>("UsbSofClockF4 begin failed: ", begun.error().what(), " (", begun.error().code, "), retry");
+		delay(100);
 	}
-	send_info<Crc>("NtpClock synced, delay ", ntp_clock.delay, " ns, offset ", ntp_clock.offset, " ns");
+	send_info<Crc>("UsbSofClockF4 running, ", sof_clock.ticks_per_sof, " TIM2 ticks per SOF");
+
+	// ask the host for the sync (SofSyncRequestWireMessage) about once per second until the SofSyncWireMessage arrives
+	// (the host measures ~10 s before it answers and ignores the requests meanwhile)
+	for (;;) {
+		SofSyncRequestWireMessage request{};
+		request.timestamp = sof_clock.now();  // send time (not synced yet)
+		auto const frame = common::encode<Crc>(request);
+		Serial.write(frame.data(), frame.size());
+
+		if (auto const synced = sof_clock.sync(host_parser, 1'000'000); !synced) {
+			send_info<Crc>("UsbSofClockF4: ", synced.error().what());
+		} else {
+			send_info<Crc>("UsbSofClockF4 synced, ", sof_clock.ps_per_frame, " ps per frame");
+			break;
+		}
+	}
 }
 
 // LSM6DSV16X: I2C2 up, then the class does the rest: sensor fusion (game rotation, gravity, gyro bias) at 120 Hz into the FIFO
@@ -224,7 +241,7 @@ static void trigger() {
 	digitalWrite(trigger_pin, HIGH);
 	delayMicroseconds(4);
 	digitalWrite(trigger_pin, LOW);
-	trigger_time = ntp_clock.now();
+	trigger_time = sof_clock.now();
 	trigger_us = micros();
 }
 
@@ -369,7 +386,7 @@ static std::array<ParallelSpiBus<AK09940A>, 3> buses{{
 }};
 
 // Binary output for common::Parser on the host: one MagMessage per trigger, then every sensor fusion value of the IMU FIFO.
-// header timestamp: host time in ns (ntp_clock) when measured.
+// header timestamp: host time in ns (sof_clock) when measured.
 //
 // Reading overlaps measuring: when a measurement is done (trigger_period_us after its trigger) the next trigger comes right away and
 // the done one is read while the next is measured. Datasheet 9.4.3.3: during a measurement the data registers keep the previous
@@ -423,19 +440,19 @@ static void loop_frames() {
 		if (!value) continue;  // an entry of another kind
 		if (std::holds_alternative<RotationQuaternion>(*value)) {
 			QuaternionWireMessage message{};
-			message.timestamp = ntp_clock.now();  // when read from the FIFO (it has no time stamps for sensor fusion), host time
+			message.timestamp = sof_clock.now();  // when read from the FIFO (it has no time stamps for sensor fusion), host time
 			message.data = std::get<RotationQuaternion>(*value);
 			auto const frame = common::encode<Crc>(message);
 			Serial.write(frame.data(), frame.size());
 		} else if (std::holds_alternative<GravityVector>(*value)) {
 			GravityWireMessage message{};
-			message.timestamp = ntp_clock.now();  // when read from the FIFO (it has no time stamps for sensor fusion), host time
+			message.timestamp = sof_clock.now();  // when read from the FIFO (it has no time stamps for sensor fusion), host time
 			message.data = std::get<GravityVector>(*value);
 			auto const frame = common::encode<Crc>(message);
 			Serial.write(frame.data(), frame.size());
 		} else if (std::holds_alternative<GyroBiasVector>(*value)) {
 			GyroBiasWireMessage message{};
-			message.timestamp = ntp_clock.now();  // when read from the FIFO (it has no time stamps for sensor fusion), host time
+			message.timestamp = sof_clock.now();  // when read from the FIFO (it has no time stamps for sensor fusion), host time
 			message.data = std::get<GyroBiasVector>(*value);
 			auto const frame = common::encode<Crc>(message);
 			Serial.write(frame.data(), frame.size());
@@ -444,16 +461,20 @@ static void loop_frames() {
 }
 
 // reads what the host sends after the start (all of it, so the USB receive buffer never fills up):
-// a ping is answered right away with ntp_clock.now(), everything else is dropped (late time sync responses too)
+// a SOF sync re-syncs the clock, a ping is answered right away with sof_clock.now() (the host checks that it lies between its send
+// and receive time), everything else is dropped
 static void drain_host() {
 	while (Serial.available() > 0) {
 		std::uint8_t const data = static_cast<std::uint8_t>(Serial.read());
 		for (auto result = host_parser.parse(std::span{&data, 1}); result; result = host_parser.parse()) {
-			if (auto const* const ping = std::get_if<PingRequestWireMessage>(&*result)) {
+			if (auto const* const sync = std::get_if<SofSyncWireMessage>(&*result)) {
+				sof_clock.sync(*sync);
+				send_info<Crc>("UsbSofClockF4 re-synced, ", sof_clock.ps_per_frame, " ps per frame");
+			} else if (auto const* const ping = std::get_if<PingRequestWireMessage>(&*result)) {
 				PingResponseWireMessage response{};
-				response.time_ns = ntp_clock.now();
+				response.time_ns = sof_clock.now();
 				response.t0 = ping->timestamp;
-				response.timestamp = ntp_clock.now();  // send time, host time
+				response.timestamp = sof_clock.now();  // send time, host time
 				auto const frame = common::encode<Crc>(response);
 				Serial.write(frame.data(), frame.size());
 			}
