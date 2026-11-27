@@ -212,15 +212,20 @@ static void setup_imu() {
 	send_info<Crc>("LSM6DSV16X running, sensor fusion 120 Hz");
 }
 
-// time of the last trigger pulse (host time): the AK09940A measure from there on, it is the measurement time of the next MagMessage
+// time of the last trigger pulse (host time): the AK09940A measure from there on (falling edge)
 static std::uint64_t trigger_time = 0;
+static std::uint32_t trigger_us = 0;  // micros() of the last trigger pulse
+// Trigger period: the next trigger comes when the measurement of the last one is done. Datasheet, Low noise drive 2 (MT = 011):
+// time for measurement TSM max 3.1 ms, trigger low time tTRIGL min 3.1 ms. 50 us more for the micros() resolution and the pulse.
+static constexpr std::uint32_t trigger_period_us = 3150;
 
-// one trigger pulse on PI_7 (> 3 us): every AK09940A starts one measurement
+// one trigger pulse on PI_7 (datasheet tTRIGH: high >= 3 us, 4 us here): every AK09940A starts one measurement on the falling edge
 static void trigger() {
 	digitalWrite(trigger_pin, HIGH);
-	delayMicroseconds(10);
+	delayMicroseconds(4);
 	digitalWrite(trigger_pin, LOW);
 	trigger_time = ntp_clock.now();
+	trigger_us = micros();
 }
 
 // SPIs, every AK09940A, then the first trigger: measuring from the end of this on
@@ -363,9 +368,55 @@ static std::array<ParallelSpiBus<AK09940A>, 3> buses{{
     {.spi = SPI2, .begin = 77, .end = 111},
 }};
 
-// Binary output for common::Parser on the host: every sensor fusion value of the IMU FIFO, then one MagMessage per trigger.
+// Binary output for common::Parser on the host: one MagMessage per trigger, then every sensor fusion value of the IMU FIFO.
 // header timestamp: host time in ns (ntp_clock) when measured.
+//
+// Reading overlaps measuring: when a measurement is done (trigger_period_us after its trigger) the next trigger comes right away and
+// the done one is read while the next is measured. Datasheet 9.4.3.3: during a measurement the data registers keep the previous
+// data, so it can be read then. It must be read before the next measurement ends (3.1 ms, reading the 111 sensors on three SPIs takes ~2 ms),
+// otherwise the next one is skipped (DOR, datasheet 9.4.3.4), nothing breaks. Sending, the IMU and drain_host fit in the same period;
+// if they take longer, the next trigger only comes later.
+//
+// Once per second an info frame says if that holds: the MagMessages of that second, when reading was done after the trigger (mean,
+// max: must stay below the 3.1 ms of the next measurement) and how many values were error values (DOR/INV/no DRDY: data lost).
+struct ReadStatistics {
+	std::uint32_t start_us = 0;  // micros() at the start of this second
+	std::uint32_t frames = 0;
+	std::uint32_t read_done_us_sum = 0;
+	std::uint32_t read_done_us_max = 0;
+	std::uint32_t errors = 0;
+};
+static ReadStatistics statistics;
+
 static void loop_frames() {
+	while (micros() - trigger_us < trigger_period_us) {
+	}  // the measurement of the last trigger is done
+
+	{  // [M][measurement time][scale][111 x MagneticFluxDensityDataRawAK09940A][crc16][M], B[T] = datapoint / scale
+		MagMessage message{};
+		message.timestamp = trigger_time;              // measured on the last trigger, host time
+		message.scale = AK09940A::get_scale_factor();  // LSB per T
+
+		trigger();  // the next measurement runs while this one is read and sent, the IMU is read and the host is drained
+
+		read_parallel(buses, sensors, message.data);  // the measurement before this trigger, each sensor checks its DRDY
+		std::uint32_t const read_done_us = micros() - trigger_us;
+
+		auto const frame = common::encode<Crc>(message);
+		Serial.write(frame.data(), frame.size());
+
+		++statistics.frames;
+		statistics.read_done_us_sum += read_done_us;
+		statistics.read_done_us_max = std::max(statistics.read_done_us_max, read_done_us);
+		statistics.errors += std::ranges::count_if(message.data, [](MagneticFluxDensityDataRawAK09940A const& value) { return std::ranges::all_of(value.bytes, [](std::uint8_t const byte) { return byte == 255; }); });
+
+		if (micros() - statistics.start_us >= 1'000'000) {
+			send_info<Crc>(statistics.frames, " MagMessages/s, read done after the trigger: mean ", statistics.read_done_us_sum / statistics.frames, " us, max ", statistics.read_done_us_max, " us, error values ",
+			    statistics.errors, " of ", statistics.frames * sensors.size());
+			statistics = {.start_us = micros()};
+		}
+	}
+
 	// [Q] / [V] / [B][time read from the FIFO][data][crc16][Q] / [V] / [B]: every sensor fusion value in the LSM6DSV16X FIFO
 	for (auto n = imu.start_measurement_fifo(); n > 0; --n) {  // FIFO fill level: 0 = nothing to do this loop
 		auto const value = imu.get_measurement_sensor_fusion();
@@ -389,18 +440,6 @@ static void loop_frames() {
 			auto const frame = common::encode<Crc>(message);
 			Serial.write(frame.data(), frame.size());
 		}
-	}
-
-	{  // [M][measurement time][scale][111 x MagneticFluxDensityDataRawAK09940A][crc16][M], B[T] = datapoint / scale
-		MagMessage message{};
-		message.timestamp = trigger_time;              // measured on the last trigger, host time
-		message.scale = AK09940A::get_scale_factor();  // LSB per T
-		read_parallel(buses, sensors, message.data);   // all three SPIs at the same time, each sensor waits for its DRDY
-
-		trigger();  // the next measurement runs while this one is sent
-
-		auto const frame = common::encode<Crc>(message);
-		Serial.write(frame.data(), frame.size());
 	}
 }
 
