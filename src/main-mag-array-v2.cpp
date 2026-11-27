@@ -5,6 +5,7 @@
 #include <Arduino.h>
 #include <LSM6DSV16X.h>
 #include <MagneticFluxDensityDataRawAK09940A.h>
+#include <ParallelSpi.h>
 #include <SPI.h>
 #include <Wire.h>
 #include <WireMessages.h>
@@ -348,93 +349,20 @@ static void setup_sensors() {
 	trigger();
 }
 
-// --- reading the three SPIs at the same time, without DMA ---
+// --- reading the three SPIs at the same time, without DMA (read_parallel, ParallelSpi.h) ---
 // The sensors in message order: ak000..ak033 on SPI3, ak034..ak076 on SPI1, ak077..ak110 on SPI2.
-static std::array<AK09940A const*, 111> const sensors{&ak000, &ak001, &ak002, &ak003, &ak004, &ak005, &ak006, &ak007, &ak008, &ak009, &ak010, &ak011, &ak012, &ak013, &ak014, &ak015, &ak016, &ak017, &ak018, &ak019, &ak020, &ak021, &ak022,
+static std::array<AK09940A*, 111> const sensors{&ak000, &ak001, &ak002, &ak003, &ak004, &ak005, &ak006, &ak007, &ak008, &ak009, &ak010, &ak011, &ak012, &ak013, &ak014, &ak015, &ak016, &ak017, &ak018, &ak019, &ak020, &ak021, &ak022,
     &ak023, &ak024, &ak025, &ak026, &ak027, &ak028, &ak029, &ak030, &ak031, &ak032, &ak033, &ak034, &ak035, &ak036, &ak037, &ak038, &ak039, &ak040, &ak041, &ak042, &ak043, &ak044, &ak045, &ak046, &ak047, &ak048, &ak049, &ak050, &ak051,
     &ak052, &ak053, &ak054, &ak055, &ak056, &ak057, &ak058, &ak059, &ak060, &ak061, &ak062, &ak063, &ak064, &ak065, &ak066, &ak067, &ak068, &ak069, &ak070, &ak071, &ak072, &ak073, &ak074, &ak075, &ak076, &ak077, &ak078, &ak079, &ak080,
     &ak081, &ak082, &ak083, &ak084, &ak085, &ak086, &ak087, &ak088, &ak089, &ak090, &ak091, &ak092, &ak093, &ak094, &ak095, &ak096, &ak097, &ak098, &ak099, &ak100, &ak101, &ak102, &ak103, &ak104, &ak105, &ak106, &ak107, &ak108, &ak109,
     &ak110};
 
-// One bus: its SPI registers and its range of sensors [begin, end) (indices into sensors and into MagMessage::data)
-struct Bus {
-	SPI_TypeDef* const spi;
-	std::size_t const begin;
-	std::size_t const end;
-	std::size_t next = begin;  // sensor that is read now
-	std::uint32_t tries = 0;   // bursts of the sensor next without DRDY
-	std::array<std::uint8_t, 13> burst{};
-};
-
-// the registers by their fixed addresses (SPIx from the CMSIS header, the same as spiX.getHandle()->Instance after beginTransaction)
-static std::array<Bus, 3> buses{{
+// the three buses with their ranges of sensors (ParallelSpi.h)
+static std::array<ParallelSpiBus<AK09940A>, 3> buses{{
     {.spi = SPI3, .begin = 0, .end = 34},
     {.spi = SPI1, .begin = 34, .end = 77},
     {.spi = SPI2, .begin = 77, .end = 111},
 }};
-
-// Reads all 111 sensors over the three SPIs at the same time, without DMA, in rounds: in every round each bus that still has
-// sensors reads one burst of 13 bytes from its sensor next, all three at once. Takes as long as the bus with the most sensors
-// (SPI1: 43) instead of all 111 one after another.
-//
-// The SPI registers used:
-//   DR    data register: writing it starts sending that byte, reading it gives the byte that came back meanwhile
-//   TXE   (SR) transmit buffer empty: DR takes the next byte
-//   RXNE  (SR) receive buffer not empty: a received byte waits in DR
-//   BSY   (SR) busy: still shifting bits
-// SPI is full duplex, every byte sent brings one byte back: burst holds what is sent ([ST1|0x80][0]...[0]) and is overwritten
-// byte by byte with what comes back ([don't care][ST1][HXL]...[ST2]).
-static void read_sensors(std::array<MagneticFluxDensityDataRawAK09940A, 111>& data) {
-	for (auto& bus : buses) bus.next = bus.begin;  // tries is 0 again after every sensor
-
-	auto const active = [](Bus const& bus) { return bus.next < bus.end; };
-
-	while (std::ranges::any_of(buses, active)) {  // one round
-		// 1. select: on every active bus the sensor next, address ST1 with the read bit, then 12 dummy bytes as clock for the answer
-		for (auto& bus : buses) {
-			if (!active(bus)) continue;
-			bus.burst = {AK09940A::ST1 | 0x80};
-			digitalWrite(sensors[bus.next]->cs_pin, LOW);
-		}
-
-		// 2. the 13 bytes, all three buses per byte: a) byte k into the data register of every bus (the register accesses take
-		// nanoseconds, a byte ~3 us at 2.63 MHz, so the buses shift at the same time), b) then the answer k of every bus.
-		// Not pipelined (byte k+1 only after byte k came back): with two bytes in flight an interrupt (USB) longer than one byte
-		// lets a received byte get lost (overrun), then the last RXNE never comes and the loop hangs.
-		for (std::size_t k = 0; k < 13; ++k) {
-			for (auto& bus : buses) {  // a) send byte k
-				if (!active(bus)) continue;
-				while (!(bus.spi->SR & SPI_SR_TXE)) {
-				}
-				*reinterpret_cast<std::uint8_t volatile*>(&bus.spi->DR) = bus.burst[k];  // 8 bit access: exactly one byte
-			}
-			for (auto& bus : buses) {  // b) receive byte k: the answer to the byte just sent
-				if (!active(bus)) continue;
-				while (!(bus.spi->SR & SPI_SR_RXNE)) {
-				}
-				bus.burst[k] = static_cast<std::uint8_t>(bus.spi->DR);
-			}
-		}
-
-		// 3. finish: deselect and check ST1 of every sensor of this round
-		for (auto& bus : buses) {
-			if (!active(bus)) continue;
-			while (bus.spi->SR & SPI_SR_BSY) {
-			}  // last bit shifted out before CS goes high, or the sensor would abort the burst
-			digitalWrite(sensors[bus.next]->cs_pin, HIGH);
-
-			if (bus.burst[1] & 0b0000'0001) {  // ST1: DRDY of exactly this sensor -> ST2 check (INV/DOR) and conversion
-				data[bus.next] = AK09940A::decode(bus.burst);
-			} else if (++bus.tries < AK09940A::drdy_poll_count) {
-				continue;  // not measured yet: the same sensor again in the next round
-			} else {
-				data[bus.next] = AK09940A::error_value;  // no DRDY after drdy_poll_count tries
-			}
-			bus.tries = 0;
-			++bus.next;  // on to the next sensor of this bus
-		}
-	}
-}
 
 // Binary output for common::Parser on the host: every sensor fusion value of the IMU FIFO, then one MagMessage per trigger.
 // header timestamp: host time in ns (ntp_clock) when measured.
@@ -468,7 +396,7 @@ static void loop_frames() {
 		MagMessage message{};
 		message.timestamp = trigger_time;              // measured on the last trigger, host time
 		message.scale = AK09940A::get_scale_factor();  // LSB per T
-		read_sensors(message.data);                    // all three SPIs at the same time, each sensor waits for its DRDY
+		read_parallel(buses, sensors, message.data);  // all three SPIs at the same time, each sensor waits for its DRDY
 
 		trigger();  // the next measurement runs while this one is sent
 
