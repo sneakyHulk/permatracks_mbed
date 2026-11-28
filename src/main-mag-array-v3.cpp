@@ -189,6 +189,8 @@ static void loop_frames() {
 		auto const frame = common::encode<Crc>(message);
 		Serial.write(frame.data(), frame.size());
 	} else {  // [Q] / [V] / [B][time read from the FIFO][data][crc16][Q] / [V] / [B]: every sensor fusion value of the LSM6DSV16X FIFO, like mag-array-v2
+		// The IMU sits half a turn about z against the board (layout: its x and y are -x and -y of the board): the values are sent in the frame
+		// of the board. Vectors: (-x, -y, z); the quaternion (board -> world) = q_imu * (half a turn about z).
 		// no waiting: every 2nd loop the FIFO fill level (one I2C read, ~0.1 ms), then at most one entry (~0.25 ms): more would push the loop over
 		// 500 us and lose a mag sample. The FIFO fills with ~360 entries/s, this takes up to 1000/s.
 		for (auto n = std::min<std::uint16_t>(imu.start_measurement_fifo(), 1); n > 0; --n) {  // FIFO fill level: 0 = nothing to do this loop
@@ -197,19 +199,29 @@ static void loop_frames() {
 			if (std::holds_alternative<RotationQuaternion>(*value)) {
 				QuaternionWireMessage message{};
 				message.timestamp = sof_clock.now();  // when read from the FIFO (it has no time stamps for sensor fusion), host time
-				message.data = std::get<RotationQuaternion>(*value);
+				RotationQuaternion const q = std::get<RotationQuaternion>(*value);
+				message.data.rx = q.ry;
+				message.data.ry = -q.rx;
+				message.data.rz = q.rw;
+				message.data.rw = -q.rz;
 				auto const frame = common::encode<Crc>(message);
 				Serial.write(frame.data(), frame.size());
 			} else if (std::holds_alternative<GravityVector>(*value)) {
 				GravityWireMessage message{};
 				message.timestamp = sof_clock.now();  // when read from the FIFO (it has no time stamps for sensor fusion), host time
-				message.data = std::get<GravityVector>(*value);
+				GravityVector const g = std::get<GravityVector>(*value);
+				message.data.gvx = -g.gvx;
+				message.data.gvy = -g.gvy;
+				message.data.gvz = g.gvz;
 				auto const frame = common::encode<Crc>(message);
 				Serial.write(frame.data(), frame.size());
 			} else if (std::holds_alternative<GyroBiasVector>(*value)) {
 				GyroBiasWireMessage message{};
 				message.timestamp = sof_clock.now();  // when read from the FIFO (it has no time stamps for sensor fusion), host time
-				message.data = std::get<GyroBiasVector>(*value);
+				GyroBiasVector const b = std::get<GyroBiasVector>(*value);
+				message.data.gbx = -b.gbx;
+				message.data.gby = -b.gby;
+				message.data.gbz = b.gbz;
 				auto const frame = common::encode<Crc>(message);
 				Serial.write(frame.data(), frame.size());
 			}
